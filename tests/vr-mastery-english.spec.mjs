@@ -13,7 +13,7 @@ function homePayload() {
   };
 }
 
-async function installApi(page, { eligibility = { status:200, body:{ eligible:true } }, launch = { status:200, body:{ launchUrl:'https://vrquiz.futureperfect.education/launch?code=fixture' } } } = {}) {
+async function installApi(page, { eligibility = { status:200, body:{ eligible:true } }, logoutRetry = false, launch = { status:200, body:{ launchUrl:'https://vrquiz.futureperfect.education/launch?code=fixture' } } } = {}) {
   let loggedIn = false;
   const calls = [];
   await page.addInitScript(() => { window.FPT_V2_CONFIG = { workerBaseUrl:'', networkTimeoutMs:500 }; });
@@ -28,7 +28,7 @@ async function installApi(page, { eligibility = { status:200, body:{ eligible:tr
       loggedIn = true;
       return json({ok:true,account:{firstName:'Ava'},accountLocked:false});
     }
-    if (url.pathname === '/api/v2/auth/logout') { loggedIn=false; return json({ok:true}); }
+    if (url.pathname === '/api/v2/auth/logout') { if(logoutRetry && calls.filter(c=>c==='POST /api/v2/auth/logout').length===1)return json({error:'VR_LOGOUT_RETRY'},503); loggedIn=false; return json({ok:true}); }
     if (url.pathname === '/api/v2/student/vr/eligibility') {
       if (eligibility.abort) return route.abort('failed');
       return json(eligibility.body || {}, eligibility.status || 200);
@@ -80,3 +80,5 @@ test('wrong launch origin fails closed',async ({page})=>{
   await installApi(page,{launch:{status:200,body:{launchUrl:'https://quiz.futureperfect.education/launch?code=fixture'}}});await login(page);await openEnglish(page);
   const card=page.locator('[data-vr-mastery]');await expect(card).toHaveCount(1);await card.click();await expect(card).toContainText('unavailable');await expect(page.getByRole('heading',{name:'English'})).toBeVisible();
 });
+
+test('VR logout journal failure retains portal and gives actionable retry', async ({page})=>{await installApi(page,{logoutRetry:true});await login(page);await page.getByRole('button',{name:'Log out'}).click();await expect(page.getByRole('alert')).toContainText('Secure logout could not be confirmed');await expect(page.getByRole('heading',{name:/Welcome/})).toBeVisible();await page.getByRole('button',{name:'Log out'}).click();await expect(page.getByRole('button',{name:'Log in'})).toBeVisible();});

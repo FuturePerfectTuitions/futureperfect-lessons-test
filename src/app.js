@@ -720,9 +720,19 @@ async function openAnswerPack(resource) {
 }
 
 async function logout() {
+  try { await requestJson('/api/v2/auth/logout', { method:'POST', body:{} }); } catch (error) {
+    if (error?.payload?.error === 'VR_LOGOUT_RETRY') {
+      const container=document.querySelector('.topbar-actions');
+      if (container) {
+        let notice=container.querySelector('[data-vr-logout-retry]');
+        if(!notice){notice=document.createElement('span');notice.dataset.vrLogoutRetry='true';notice.setAttribute('role','alert');container.prepend(notice);}
+        notice.textContent='Secure logout could not be confirmed. Please try Log out again.';
+      }
+      return;
+    }
+  }
   clearLessonMedia(); for (const controller of navControllers.values()) controller.abort();
   navControllers.clear();
-  try { await requestJson('/api/v2/auth/logout', { method:'POST', body:{} }); } catch {}
   state.account=null; state.home=null; state.subject=''; state.view=null; state.year6Section=''; state.lessons=[]; state.lesson=null; state.search=''; renderLogin();
 }
 
