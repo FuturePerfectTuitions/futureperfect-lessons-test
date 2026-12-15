@@ -291,6 +291,40 @@ async function revealMathsPracticeCard() {
   }
 }
 
+// VR_MASTERY_ENGLISH_CARD_V1 — only trusted backend eligibility can expose this card.
+async function revealVrMasteryCard(epoch) {
+  const current = () => navigationEpoch === epoch && state.subject === 'english' && document.querySelector('h1')?.textContent === 'English';
+  if (!current()) return;
+  try {
+    const payload = await requestJson('/api/v2/student/vr/eligibility');
+    if (!current() || payload?.eligible !== true) return;
+    const grid = document.querySelector('[data-view-grid="current"]');
+    if (!grid?.isConnected || grid.querySelector('[data-vr-mastery]')) return;
+    const button = document.createElement('button');
+    button.className = 'view-card practice-card';
+    button.type = 'button';
+    button.dataset.vrMastery = 'true';
+    button.innerHTML = '<span class="view-label">VR Mastery</span><span class="view-count">11+ Verbal Reasoning practice</span>';
+    button.addEventListener('click', async () => {
+      if (!current() || button.disabled) return;
+      const meta = button.querySelector('.view-count');
+      button.disabled = true;
+      meta.textContent = 'Opening VR Mastery…';
+      try {
+        const response = await requestJson('/api/v2/student/vr/launch', {method:'POST'});
+        const url = new URL(String(response?.launchUrl || ''));
+        if (url.origin !== 'https://vrquiz.futureperfect.education' || url.pathname !== '/launch' || !url.searchParams.get('code')) throw new Error('VR_LAUNCH_INVALID');
+        if (current() && button.isConnected) window.location.assign(url.toString());
+      } catch (error) {
+        if (error?.status === 401 || error?.status === 403) { button.remove(); return; }
+        button.disabled = false;
+        meta.textContent = 'VR Mastery unavailable · Try again';
+      }
+    });
+    grid.appendChild(button);
+  } catch { /* Fail closed; existing English lessons are untouched. */ }
+}
+
 // YEAR6_NESTED_NAVIGATION_V2_20261001
 function renderYear6Hub(view) {
   navigationEpoch += 1;
@@ -352,6 +386,7 @@ function renderViews(subject) {
     else loadView(button.dataset.view);
   }));
   if (subject === 'maths') void revealMathsPracticeCard();
+  if (subject === 'english') void revealVrMasteryCard(navigationEpoch);
 }
 
 async function loadView(viewId) {

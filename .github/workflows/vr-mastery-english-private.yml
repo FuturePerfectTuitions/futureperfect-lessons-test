@@ -1,0 +1,22 @@
+name: VR Mastery English card private regression
+on:
+  push:
+    branches: [feature/vr-mastery-english-card-20261215]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test tests/vr-mastery-english.spec.mjs tests/step10-v2-maths-practice.spec.mjs tests/year6-nested-v2.spec.mjs --project=desktop-chromium --project=mobile-chromium
