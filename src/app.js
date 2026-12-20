@@ -390,6 +390,27 @@ async function revealVrMasteryCard(epoch) {
   } catch { /* Fail closed; existing English lessons are untouched. */ }
 }
 
+// YEAR4_FOUNDATION_ENTRY_V1 — eligibility is checked by the isolated Year 4 service.
+async function revealYear4FoundationCard(epoch) {
+  const current = () => navigationEpoch === epoch && state.subject === 'english' && document.querySelector('h1')?.textContent === 'English';
+  if (!current() || !subjectViews('english').some(v => v.viewId === 'english-year4-11plus' && (v.current === true || v.group === 'current') && v.lockedPreview !== true)) return;
+  try {
+    const response = await fetch('/year4-vr/api/eligibility', {credentials:'same-origin',cache:'no-store'});
+    if (!response.ok) return;
+    const payload = await response.json();
+    if (!current() || payload?.ok !== true || payload?.eligible !== true) return;
+    const grid = document.querySelector('[data-view-grid="current"]');
+    if (!grid?.isConnected || grid.querySelector('[data-year4-foundation]')) return;
+    const button = document.createElement('button');
+    button.className = 'view-card practice-card';
+    button.type = 'button';
+    button.dataset.year4Foundation = 'true';
+    button.innerHTML = '<span class="view-label">VR Foundation</span><span class="view-count">Year 4 · Learn and practise</span>';
+    button.addEventListener('click', () => { if (current()) window.location.assign('/year4-vr/'); });
+    grid.appendChild(button);
+  } catch { /* Release disabled, ineligible or unavailable: retain existing English cards. */ }
+}
+
 // YEAR6_NESTED_NAVIGATION_V2_20261001
 function renderYear6Hub(view) {
   navigationEpoch += 1;
@@ -451,7 +472,7 @@ function renderViews(subject) {
     else loadView(button.dataset.view);
   }));
   if (subject === 'maths') void revealMathsPracticeCard();
-  if (subject === 'english') void revealVrMasteryCard(navigationEpoch);
+  if (subject === 'english') { void revealVrMasteryCard(navigationEpoch); void revealYear4FoundationCard(navigationEpoch); }
 }
 
 async function loadView(viewId) {

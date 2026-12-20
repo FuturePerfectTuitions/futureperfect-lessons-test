@@ -1,0 +1,33 @@
+name: Year 4 Foundation entry and existing Portal regression
+on:
+  push:
+    branches: [feature/year4-foundation-entry-20261220]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Preserve all existing source outside the additive Year 4 card
+        run: |
+          git diff --exit-code 5ca760fbe233ba759756a7413be22f852a6c48b7 HEAD -- index.html public src/styles.css src/protected-viewer.js
+          python3 - <<'PY'
+          import subprocess,pathlib
+          old=subprocess.check_output(['git','show','5ca760fbe233ba759756a7413be22f852a6c48b7:src/app.js']).decode()
+          new=pathlib.Path('src/app.js').read_text()
+          start=new.index('// YEAR4_FOUNDATION_ENTRY_V1');end=new.index('// YEAR6_NESTED_NAVIGATION_V2_20261001',start)
+          restored=(new[:start]+new[end:]).replace("if (subject === 'english') { void revealVrMasteryCard(navigationEpoch); void revealYear4FoundationCard(navigationEpoch); }","if (subject === 'english') void revealVrMasteryCard(navigationEpoch);")
+          assert restored==old,'EXISTING_PORTAL_SOURCE_CHANGED'
+          PY
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test tests/year4-foundation-entry.spec.mjs tests/vr-mastery-english.spec.mjs tests/step10-v2-maths-practice.spec.mjs tests/year6-nested-v2.spec.mjs --project=desktop-chromium --project=mobile-chromium
