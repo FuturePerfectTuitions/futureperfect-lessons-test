@@ -1,0 +1,42 @@
+import {test,expect} from '@playwright/test';
+for(const plus of [false,true]) test('ICE sheets are in-class resources and keys remain protected '+(plus?'11+':'standard'),async({page})=>{
+  const viewId=plus?'english-year5-11plus':'english-year5';
+  const view={viewId,label:plus?'Year 5 11+':'Year 5',subject:'english',group:'current',current:true,openLessonCount:1,lockedLessonCount:0,lockedPreview:false};
+  const lesson={lessonId:'Y5E3',displayLessonId:plus?'Y5T1EE02':'Y5T1E02',title:'Figures of Speech',open:true,locked:false,accessMode:'full',order:1};
+  const pair=(ice,extra=false)=>{
+    const name=(ice?'ICE':'Homework')+' Y5T1E02 Figures of Speech'+(extra?' 11+':'');
+    const meta={presentationGroup:extra?'elevenplus-homework':'core-homework',presentationScopes:[extra?'elevenPlus':'core']};
+    const id=ice?'ice':extra?'ext':'hw';
+    return [{...meta,type:'homework',resourceId:id,displayName:name+(ice?'':' Homework')+'.pdf'},{...meta,type:'answer-pack',resourceId:id+'-key',displayName:'Answer Pack '+name+'.pdf',protected:true}];
+  };
+  const resources=[...pair(false),...pair(true),...(plus?pair(false,true):[])];
+  const calls=[];
+  await page.route('**/api/**',async route=>{
+    const {pathname,searchParams}=new URL(route.request().url());
+    const send=data=>route.fulfill({status:200,json:{ok:true,...data}});
+    calls.push(pathname);
+    if(pathname==='/api/v2/student/home')return send({account:{firstName:'Sample',status:'active'},views:[view]});
+    if(pathname==='/api/v2/student/views/'+viewId+'/lessons')return send({view,lessons:[lesson]});
+    if(pathname==='/api/v2/student/lessons/Y5E3'&&searchParams.get('viewId')===viewId)return send({view,lesson,resourcesIncluded:true,resources});
+    return send({eligible:false});
+  });
+  await page.goto('/');
+  await page.locator('[data-subject="english"]').click();
+  await page.locator('[data-view="'+viewId+'"]').click();
+  await page.locator('[data-lesson="Y5E3"]').click();
+  const ice=page.locator('[data-resource-section="core-ice"]');
+  await expect(ice.getByText('During the lesson')).toBeVisible();
+  await expect(ice.getByRole('heading',{name:'ICE Sheets (In-Class Exercises)'})).toBeVisible();
+  await ice.getByRole('button',{name:'View'}).click();
+  await expect(ice.getByText('Complete in class')).toBeVisible();
+  await expect(ice.getByText('Protected Answer Pack')).toBeVisible();
+  await expect(ice.locator('a')).toHaveCount(1);
+  await expect(ice.locator('a')).toHaveAttribute('href','/api/v2/student/lessons/Y5E3/resources/ice/open?viewId='+viewId);
+  await expect(page.locator('[data-resource-section="core-homework"]')).not.toContainText('ICE Y5');
+  await expect(page.locator('[data-resource-section="elevenplus-homework"]')).toHaveCount(plus?1:0);
+  await expect(page.locator('[data-direct-resource="ice-key"]')).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+  await ice.locator('[data-answer="ice-key"]').click();
+  await expect(page.getByRole('dialog').getByLabel('Answer Pack password',{exact:true})).toBeVisible();
+  expect(calls.some(path=>path.includes('/resources/ice-key'))).toBe(false);
+});

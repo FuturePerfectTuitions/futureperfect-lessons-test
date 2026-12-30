@@ -650,12 +650,23 @@ function fallbackResourceGroup(resource, previous = null) {
   return scope === 'core' ? 'core-other' : `${prefix}-other`;
 }
 
+// Display only. The Student API still decides which resources a pupil may see and open.
+function iceGroup(resource) {
+  const scope = resourceScope(resource);
+  if (scope === 'vr' || /^vr-/.test(resource.presentationGroup || '')) return '';
+  const name = String(resource.displayName || '').trim();
+  const isSheet = ['homework', 'prelesson'].includes(resource.type) && /^ICE [A-Z][A-Z0-9]*\d[A-Z0-9]* .+\.pdf$/.test(name);
+  const isKey = resource.type === 'answer-pack' && /^Answer Pack ICE [A-Z][A-Z0-9]*\d[A-Z0-9]* .+\.pdf$/.test(name);
+  if (!isSheet && !isKey) return '';
+  return scope === 'elevenPlus' ? 'elevenplus-ice' : 'core-ice';
+}
+
 function groupLessonResources(resources) {
   const groups = new Map();
   let previous = null;
   for (const resource of resources.filter(row => row.type !== 'video')) {
     const explicit = String(resource.presentationGroup || '').trim();
-    const group = explicit || fallbackResourceGroup(resource, previous);
+    const group = iceGroup(resource) || explicit || fallbackResourceGroup(resource, previous);
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group).push(resource);
     previous = resource;
@@ -664,7 +675,8 @@ function groupLessonResources(resources) {
 }
 
 function resourceRow(resource) {
-  const kind = resource.type === 'prelesson' ? 'PreLesson Sheet'
+  const kind = iceGroup(resource) ? 'Complete in class'
+    : resource.type === 'prelesson' ? 'PreLesson Sheet'
     : resource.type === 'homework' ? 'Homework'
     : resource.type === 'cumulative-homework' ? 'Cumulative Homework'
     : resource.type === 'answer-pack' ? 'Answer Pack'
@@ -734,9 +746,11 @@ function renderLesson(payload) {
     <div class="resource-sections">
       ${collapsibleResourceSection('core-prelesson','Before the lesson','PreLesson Sheets',resourceList(take('core-prelesson')))}
       ${video ? `<section class="resource-section video-section"><div class="resource-section-heading"><div><p class="eyebrow">Main lesson</p><h2>Lesson Video</h2></div><button id="video-toggle" class="resource-collapse-toggle" type="button" aria-controls="player-frame" aria-expanded="false">View</button></div><div id="player-frame" class="player-frame" hidden><iframe id="lesson-player" title="Lesson video" allow="fullscreen" allowfullscreen></iframe></div></section>` : ''}
+      ${collapsibleResourceSection('core-ice','During the lesson','ICE Sheets (In-Class Exercises)',resourceList(take('core-ice')))}
       ${collapsibleResourceSection('core-homework','After the lesson','Homework',resourceList(take('core-homework')))}
       ${collapsibleResourceSection('core-cumulative','Revision','Cumulative Homework',resourceList(take('core-cumulative')))}
       ${collapsibleResourceSection('elevenplus-prelesson','11+ extension','11+ PreLesson',resourceList(take('elevenplus-prelesson')))}
+      ${collapsibleResourceSection('elevenplus-ice','During the lesson','11+ ICE Sheets (In-Class Exercises)',resourceList(take('elevenplus-ice')))}
       ${collapsibleResourceSection('elevenplus-homework','11+ extension','11+ Homework',resourceList(take('elevenplus-homework')))}
       ${collapsibleResourceSection('elevenplus-cumulative','11+ revision','11+ Cumulative Homework',resourceList(take('elevenplus-cumulative')))}
       ${collapsibleResourceSection('verbal-reasoning','11+ English extension','Verbal Reasoning',vrBody)}
