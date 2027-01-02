@@ -23,8 +23,8 @@ const r=[
 ];
 const groups=sandbox.groupLessonResources(r);
 for(const [group,names]of Object.entries({
- 'core-homework':['writing','writing-key','writing-2'],'core-ice':['exercise','exercise-key','desk'],
- 'core-prelesson':['pre'],'elevenplus-ice':['extension','extension-key'],'elevenplus-homework':['plus'],
+ 'core-homework':['writing','writing-key','writing-2'],'core-ice':['exercise','exercise-key','pre','desk'],
+ 'elevenplus-ice':['extension','extension-key'],'elevenplus-homework':['plus'],
  'vr-homework':['verbal','verbal-key']
 }))assert.deepEqual([...groups.get(group)].map(i=>i.resourceId),names);
 assert.equal([...groups.values()].flat().length,r.length);
@@ -44,8 +44,39 @@ for(const key of ['writing-key','exercise-key','extension-key','verbal-key']){
 assert.equal(s.split('data-direct-resource="exercise"').length,2);
 assert(!s.slice(s.indexOf('id="core-homework-body"'),s.indexOf('id="elevenplus-ice-body"')).includes('ICE Y5T1E01 Settings.pdf'));
 assert(!html([r[0],r[1]]).includes('core-ice'));
-assert(!html([r[6]],'prelesson-only').includes('core-ice'));
+assert(html([r[6]],'prelesson-only').includes('core-ice'));
 assert(!html([],'locked').includes('core-ice'));
 assert(!html(r.slice(0,4)).includes('elevenplus-ice'));
-assert(html([r[6]],'prelesson-only').includes('PreLesson Sheets'));
+assert(html([r[6]],'prelesson-only').includes('ICE Sheets only'));
+assert.doesNotMatch(html(r), /PreLesson|Before the lesson/i);
+assert.equal(sandbox.iceWording('1 Pre-Lesson Sheet and 2 Pre Lesson Sheets'), '1 ICE Sheet and 2 ICE Sheets');
+assert.equal(sandbox.resourceLabel({displayName:'Y5T1E09 PreLesson Sheets Diary Writing.pdf'}), 'ICE Y5T1E09 Diary Writing.pdf');
+assert.equal(sandbox.resourceLabel({displayName:'Y4T1E04 Answer Pack 11+ PreLesson Sheet Commas.pdf'}), 'Answer Pack ICE Y4T1E04 11+ Commas.pdf');
+assert.equal(sandbox.resourceLabel({displayName:'FAR310725Y5T3EE16VRP01.pdf'}), 'FAR310725Y5T3EE16VRP01.pdf');
+for (const year of [1,2,3,4,5,6]) for (const subject of ['maths','english']) {
+  const view = subject+'-year'+year;
+  sandbox.activeLessonViewId=()=>view;
+  const rows=Object.freeze([
+    make('prelesson','PreLesson Sheets','old','core-prelesson'),
+    make('answer-pack','Answer Pack PreLesson Sheets','key','core-prelesson'),
+    make('homework','ICE Y5T1E09 Diary Writing.pdf','new'),
+    make('prelesson','11+ PreLesson Sheet','extra','elevenplus-prelesson','elevenPlus'),
+    make('prelesson','FAR310725Y5T3EE16VRP01.pdf','verbal','vr-prelesson','vr'),
+    make('prelesson','Pre Lesson Sheet','fallback',''),
+    make('answer-pack','Answer Pack','fallback-key','')
+  ]);
+  const out=html(rows);
+  assert.equal(out.split('data-resource-section="core-ice"').length,2);
+  assert.match(out, /11\+ ICE Sheets/);
+  assert.match(out, /VR ICE Sheets/);
+  assert.doesNotMatch(out,/pre[ -]?lesson|Before the lesson/i);
+  for (const row of rows) {
+    assert.equal(out.split((row.protected?'data-answer':'data-direct-resource')+'="'+row.resourceId+'"').length,2);
+    assert.equal(out.includes('/resources/'+row.resourceId+'/open?viewId='+view),!row.protected);
+  }
+  const early=html([rows[0],rows[4]],'prelesson-only');
+  assert.match(early,/ICE Sheets only/);
+  assert.doesNotMatch(early,/data-answer=|homework|elevenplus-ice/);
+  assert.doesNotMatch(html([],'locked'),/data-direct-resource|data-answer=|ICE Sheets only/);
+}
 console.log('PASS ICE sheet grouping, permission-filtered views, protected answers, VR and homework separation');

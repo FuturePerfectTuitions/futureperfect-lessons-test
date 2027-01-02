@@ -508,13 +508,13 @@ function renderViewError(error) {
 }
 
 function filteredLessons() {
-  const needle = state.search.trim().toLowerCase();
+  const needle = iceWording(state.search).trim().toLowerCase();
   if (!needle) return state.lessons;
-  return state.lessons.filter(row => `${row.displayLessonId||row.lessonId} ${row.title||''} ${row.description||''}`.toLowerCase().includes(needle));
+  return state.lessons.filter(row => `${row.displayLessonId||row.lessonId} ${iceWording(row.title)} ${iceWording(row.description)}`.toLowerCase().includes(needle));
 }
 
 function lessonRowHtml(row) {
-  return `<article class="lesson-row"><div class="lesson-main"><span class="lesson-code">${escapeHtml(row.displayLessonId||row.lessonId)}</span><div class="lesson-title">${escapeHtml(row.title)}</div></div><button class="button ${row.locked?'lesson-action locked':'button-primary lesson-action'}" type="button" data-lesson="${escapeHtml(row.lessonId)}">${row.locked?'Preview':'Open'}</button></article>`;
+  return `<article class="lesson-row"><div class="lesson-main"><span class="lesson-code">${escapeHtml(row.displayLessonId||row.lessonId)}</span><div class="lesson-title">${escapeHtml(iceWording(row.title))}</div></div><button class="button ${row.locked?'lesson-action locked':'button-primary lesson-action'}" type="button" data-lesson="${escapeHtml(row.lessonId)}">${row.locked?'Preview':'Open'}</button></article>`;
 }
 
 function isSatsLesson(row) {
@@ -620,6 +620,25 @@ function resourceOpenPath(resource) {
   return `/api/v2/student/lessons/${enc(state.lesson.lessonId)}/resources/${enc(resource.resourceId)}/open?viewId=${enc(activeLessonViewId())}`;
 }
 
+// Only change visible text. The original names, identifiers, scopes and URLs stay on the API records.
+function iceWording(value) {
+  return String(value ?? '')
+    .replace(/\bpre[\s-]*lesson[\s-]*sheets?\b/gi, word => /s$/i.test(word) ? 'ICE Sheets' : 'ICE Sheet')
+    .replace(/\bprelesson\b/gi, 'ICE Sheets');
+}
+
+function resourceLabel(resource, fallback) {
+  const name = String(resource.displayName || '').trim();
+  if (!name) return fallback;
+  // Keep lesson codes and variants in the same order as the renamed Drive sheets.
+  const match = name.match(/^([YL]\d[A-Z\d]*)\s+((?:Answer Pack|Answers|Guidance for)\s+)?((?:(?:11\+|VR)\s+)*)pre[\s-]*lesson[\s-]*sheets?\b(.*)$/i);
+  if (match) {
+    const [, code, role = '', variant = '', topic] = match;
+    return [role.trim(), 'ICE', code, variant.trim(), topic.trim()].filter(Boolean).join(' ').replace(/ \.pdf$/i, '.pdf');
+  }
+  return iceWording(name);
+}
+
 function resourceScopes(resource) {
   const raw = Array.isArray(resource?.presentationScopes) ? resource.presentationScopes : [];
   const scopes = [...new Set(raw.map(value => String(value || '').trim()).filter(Boolean))];
@@ -666,7 +685,10 @@ function groupLessonResources(resources) {
   let previous = null;
   for (const resource of resources.filter(row => row.type !== 'video')) {
     const explicit = String(resource.presentationGroup || '').trim();
-    const group = iceGroup(resource) || explicit || fallbackResourceGroup(resource, previous);
+    const original = iceGroup(resource) || explicit || fallbackResourceGroup(resource, previous);
+    // Merge legacy and current sheets in API order, keeping core, 11+ and VR separate.
+    const group = original === 'core-prelesson' ? 'core-ice'
+      : original === 'elevenplus-prelesson' ? 'elevenplus-ice' : original;
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group).push(resource);
     previous = resource;
@@ -675,16 +697,15 @@ function groupLessonResources(resources) {
 }
 
 function resourceRow(resource) {
-  const kind = iceGroup(resource) ? 'Complete in class'
-    : resource.type === 'prelesson' ? 'PreLesson Sheet'
+  const kind = (resource.type === 'prelesson' || iceGroup(resource)) ? 'Complete in class'
     : resource.type === 'homework' ? 'Homework'
     : resource.type === 'cumulative-homework' ? 'Cumulative Homework'
     : resource.type === 'answer-pack' ? 'Answer Pack'
     : 'Resource';
   if (resource.type === 'answer-pack' || resource.protected) {
-    return `<div class="resource-row"><div><span class="resource-name">${escapeHtml(resource.displayName||kind)}</span><span class="resource-kind">Protected Answer Pack</span></div><button class="button button-secondary" type="button" data-answer="${escapeHtml(resource.resourceId)}">Open</button></div>`;
+    return `<div class="resource-row"><div><span class="resource-name">${escapeHtml(resourceLabel(resource, 'Answer Pack'))}</span><span class="resource-kind">Protected Answer Pack</span></div><button class="button button-secondary" type="button" data-answer="${escapeHtml(resource.resourceId)}">Open</button></div>`;
   }
-  return `<div class="resource-row"><div><span class="resource-name">${escapeHtml(resource.displayName||kind)}</span><span class="resource-kind">${kind}</span></div><a class="button button-secondary resource-link" href="${escapeHtml(apiUrl(resourceOpenPath(resource)))}" target="_blank" rel="noopener" data-direct-resource="${escapeHtml(resource.resourceId)}">Open</a></div>`;
+  return `<div class="resource-row"><div><span class="resource-name">${escapeHtml(resourceLabel(resource, kind === 'Complete in class' ? 'ICE Sheet' : kind))}</span><span class="resource-kind">${kind}</span></div><a class="button button-secondary resource-link" href="${escapeHtml(apiUrl(resourceOpenPath(resource)))}" target="_blank" rel="noopener" data-direct-resource="${escapeHtml(resource.resourceId)}">Open</a></div>`;
 }
 
 function resourceList(items) {
@@ -728,29 +749,27 @@ function renderLesson(payload) {
   const groups = groupLessonResources(resources);
   const take = key => groups.get(key) || [];
   const locked = !payload.resourcesIncluded || lesson.locked;
-  const statusPill = locked ? '<span class="state-pill locked-pill">🔒 Preview</span>' : lesson.accessMode === 'prelesson-only' ? '<span class="state-pill">PreLesson only</span>' : '';
-  const description = String(lesson.description || '').trim();
+  const statusPill = locked ? '<span class="state-pill locked-pill">🔒 Preview</span>' : lesson.accessMode === 'prelesson-only' ? '<span class="state-pill">ICE Sheets only</span>' : '';
+  const description = iceWording(lesson.description).trim();
   const descriptionBlock = description ? `<section class="lesson-description-block"><div class="lesson-description-heading"><p class="eyebrow">Lesson overview</p><button id="lesson-description-toggle" class="details-toggle" type="button" aria-controls="lesson-description-body" aria-expanded="false">Details</button></div><div id="lesson-description-body" class="lesson-description-body" hidden><p>${escapeHtml(description)}</p></div></section>` : '';
 
   const vrBody = [
-    resourceSubgroup('VR PreLesson', take('vr-prelesson')),
+    resourceSubgroup('VR ICE Sheets', take('vr-prelesson')),
     resourceSubgroup('VR Homework', take('vr-homework')),
     resourceSubgroup('Additional VR Answer Packs', take('vr-answers')),
     resourceSubgroup('Other VR Resources', take('vr-other'))
   ].filter(Boolean).join('');
 
   root.innerHTML = shell(`<section class="card portal-card">${backButton('back-lessons','Lessons')}
-    <div class="lesson-heading"><div><span class="lesson-code">${escapeHtml(lesson.displayLessonId||lesson.lessonId)}</span><h1>${escapeHtml(lesson.title)}</h1></div>${statusPill}</div>
+    <div class="lesson-heading"><div><span class="lesson-code">${escapeHtml(lesson.displayLessonId||lesson.lessonId)}</span><h1>${escapeHtml(iceWording(lesson.title))}</h1></div>${statusPill}</div>
     ${descriptionBlock}
     ${locked?'<div class="notice">This lesson is visible as a preview. Resources remain locked until they are released to you.</div>':''}
     <div class="resource-sections">
-      ${collapsibleResourceSection('core-prelesson','Before the lesson','PreLesson Sheets',resourceList(take('core-prelesson')))}
       ${video ? `<section class="resource-section video-section"><div class="resource-section-heading"><div><p class="eyebrow">Main lesson</p><h2>Lesson Video</h2></div><button id="video-toggle" class="resource-collapse-toggle" type="button" aria-controls="player-frame" aria-expanded="false">View</button></div><div id="player-frame" class="player-frame" hidden><iframe id="lesson-player" title="Lesson video" allow="fullscreen" allowfullscreen></iframe></div></section>` : ''}
       ${collapsibleResourceSection('core-ice','During the lesson','ICE Sheets (In-Class Exercises)',resourceList(take('core-ice')))}
       ${collapsibleResourceSection('core-homework','After the lesson','Homework',resourceList(take('core-homework')))}
       ${collapsibleResourceSection('core-cumulative','Revision','Cumulative Homework',resourceList(take('core-cumulative')))}
-      ${collapsibleResourceSection('elevenplus-prelesson','11+ extension','11+ PreLesson',resourceList(take('elevenplus-prelesson')))}
-      ${collapsibleResourceSection('elevenplus-ice','During the lesson','11+ ICE Sheets (In-Class Exercises)',resourceList(take('elevenplus-ice')))}
+      ${collapsibleResourceSection('elevenplus-ice','During the lesson','11+ ICE Sheets',resourceList(take('elevenplus-ice')))}
       ${collapsibleResourceSection('elevenplus-homework','11+ extension','11+ Homework',resourceList(take('elevenplus-homework')))}
       ${collapsibleResourceSection('elevenplus-cumulative','11+ revision','11+ Cumulative Homework',resourceList(take('elevenplus-cumulative')))}
       ${collapsibleResourceSection('verbal-reasoning','11+ English extension','Verbal Reasoning',vrBody)}
@@ -808,7 +827,7 @@ async function openAnswerPack(resource) {
     try {
       const viewerModule = await import('./protected-viewer.js');
       const payload = await requestJson(resourceOpenPath(resource), { method:'POST', body:{ password:backdrop.querySelector('#answer-password').value } });
-      state.viewer = await viewerModule.openProtectedViewer({ url:apiUrl(payload.viewerUrl), title:resource.displayName || 'Answer Pack', watermark:`Future Perfect Tuitions · ${state.account?.firstName||'Student'}`, onClose:()=>{state.viewer=null;} });
+      state.viewer = await viewerModule.openProtectedViewer({ url:apiUrl(payload.viewerUrl), title:resourceLabel(resource, 'Answer Pack'), watermark:`Future Perfect Tuitions · ${state.account?.firstName||'Student'}`, onClose:()=>{state.viewer=null;} });
       close();
     } catch (err) {
       if (err.status === 429) error.textContent = 'Too many incorrect attempts. Please try again shortly.';

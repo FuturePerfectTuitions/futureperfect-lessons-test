@@ -6,9 +6,9 @@ const css = fs.readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8
 assert.match(app, /presentationScopes/);
 assert.match(app, /presentationGroup/);
 assert.match(app, /Verbal Reasoning/);
-assert.match(app, /VR PreLesson/);
+assert.match(app, /VR ICE Sheets/);
 assert.match(app, /VR Homework/);
-assert.match(app, /11\+ PreLesson/);
+assert.match(app, /11\+ ICE Sheets/);
 assert.match(app, /11\+ Homework/);
 assert.match(app, /data-resource-toggle/);
 assert.ok(app.includes('aria-expanded="false"'));
